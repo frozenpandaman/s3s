@@ -30,9 +30,20 @@ try:
 	config_file = open(config_path, "r")
 	CONFIG_DATA = json.load(config_file)
 	config_file.close()
+
+	config_updated = False
+	if "stat_ink_url" not in CONFIG_DATA:
+		CONFIG_DATA["stat_ink_url"] = "https://stat.ink/api/v3"
+		config_updated = True
+	
+	if config_updated:
+		config_file = open(config_path, "w")
+		config_file.seek(0)
+		config_file.write(json.dumps(CONFIG_DATA, indent=4, sort_keys=False, separators=(',', ': ')))
+		config_file.close()
 except (IOError, ValueError):
 	print("Generating new config file.")
-	CONFIG_DATA = {"api_key": "", "acc_loc": "", "gtoken": "", "bullettoken": "", "session_token": "", "f_gen": "https://api.imink.app/f"}
+	CONFIG_DATA = {"api_key": "", "acc_loc": "", "gtoken": "", "bullettoken": "", "session_token": "", "f_gen": "https://api.imink.app/f", "stat_ink_url": "https://stat.ink/api/v3"}
 	config_file = open(config_path, "w")
 	config_file.seek(0)
 	config_file.write(json.dumps(CONFIG_DATA, indent=4, sort_keys=False, separators=(',', ': ')))
@@ -49,6 +60,7 @@ GTOKEN        = CONFIG_DATA["gtoken"]        # for accessing splatnet - base64 j
 BULLETTOKEN   = CONFIG_DATA["bullettoken"]   # for accessing splatnet - base64
 SESSION_TOKEN = CONFIG_DATA["session_token"] # for nintendo login
 F_GEN_URL     = CONFIG_DATA["f_gen"]         # endpoint for generating f (imink API by default)
+STAT_INK_URL  = CONFIG_DATA["stat_ink_url"]  # endpoint for stat.ink API
 
 thread_pool = ThreadPoolExecutor(max_workers=2)
 
@@ -1240,7 +1252,7 @@ def post_result(data, ismonitoring, isblackout, istestrun, overview_data=None):
 			payload["test"] = "yes"
 
 		# POST
-		url = "https://stat.ink/api/v3"
+		url = STAT_INK_URL
 		if which == "ink":
 			url += "/battle"
 		elif which == "salmon":
@@ -1441,11 +1453,11 @@ def check_if_missing(which, isblackout, istestrun, skipprefetch):
 	# https://github.com/fetus-hina/stat.ink/wiki/Spl3-API:-Battle-%EF%BC%8D-Get-UUID-List-(for-s3s)
 	# https://github.com/fetus-hina/stat.ink/wiki/Spl3-API:-Salmon-%EF%BC%8D-Get-UUID-List
 	if which in ("both", "ink"):
-		urls.append("https://stat.ink/api/v3/s3s/uuid-list?lobby=adaptive") # max 250 entries
+		urls.append(f"{STAT_INK_URL}/s3s/uuid-list?lobby=adaptive") # max 250 entries
 	else:
 		urls.append(None)
 	if which in ("both", "salmon"):
-		urls.append("https://stat.ink/api/v3/salmon/uuid-list")
+		urls.append(f"{STAT_INK_URL}/salmon/uuid-list")
 	else:
 		urls.append(None)
 
@@ -1996,8 +2008,8 @@ def main():
 
 		# only upload unuploaded results
 		auth = {'Authorization': f'Bearer {API_KEY}'}
-		resp_b = requests.get("https://stat.ink/api/v3/s3s/uuid-list?lobby=adaptive", headers=auth)
-		resp_j = requests.get("https://stat.ink/api/v3/salmon/uuid-list", headers=auth)
+		resp_b = requests.get(f"{STAT_INK_URL}/s3s/uuid-list?lobby=adaptive", headers=auth)
+		resp_j = requests.get(f"{STAT_INK_URL}/salmon/uuid-list", headers=auth)
 		try:
 			statink_uploads = json.loads(resp_b.text)
 			statink_uploads.extend(json.loads(resp_j.text))

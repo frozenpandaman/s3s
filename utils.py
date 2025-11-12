@@ -15,7 +15,8 @@ SUPPORTED_KEYS = [
 	"app_user_agent",
 	"force_uploads",
 	"errors_pass_silently",
-	"old_export_format"
+	"old_export_format",
+	"stat_ink_url"
 ]
 
 # SHA256 hash database for SplatNet 3 GraphQL queries
