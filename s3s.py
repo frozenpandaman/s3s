@@ -11,7 +11,7 @@ import requests, msgpack
 from packaging import version
 import iksm, utils
 
-A_VERSION = "0.7.0"
+A_VERSION = "0.8.0"
 
 DEBUG = False
 
@@ -30,9 +30,11 @@ try:
 	config_file = open(config_path, "r")
 	CONFIG_DATA = json.load(config_file)
 	config_file.close()
+	if CONFIG_DATA["f_gen"] == "https://api.imink.app/f": # old default - can't encrypt requests, needed since NSO app 3.0.1
+		CONFIG_DATA["f_gen"] = "https://nxapi-znca-api.fancy.org.uk/api/znca/f"
 except (IOError, ValueError):
 	print("Generating new config file.")
-	CONFIG_DATA = {"api_key": "", "acc_loc": "", "gtoken": "", "bullettoken": "", "session_token": "", "f_gen": "https://api.imink.app/f"}
+	CONFIG_DATA = {"api_key": "", "acc_loc": "", "gtoken": "", "bullettoken": "", "session_token": "", "f_gen": "https://nxapi-znca-api.fancy.org.uk/api/znca/f"}
 	config_file = open(config_path, "w")
 	config_file.seek(0)
 	config_file.write(json.dumps(CONFIG_DATA, indent=4, sort_keys=False, separators=(',', ': ')))
@@ -48,7 +50,7 @@ USER_COUNTRY  = CONFIG_DATA["acc_loc"][-2:]  # nintendo account info
 GTOKEN        = CONFIG_DATA["gtoken"]        # for accessing splatnet - base64 json web token
 BULLETTOKEN   = CONFIG_DATA["bullettoken"]   # for accessing splatnet - base64
 SESSION_TOKEN = CONFIG_DATA["session_token"] # for nintendo login
-F_GEN_URL     = CONFIG_DATA["f_gen"]         # endpoint for generating f (imink API by default)
+F_GEN_URL     = CONFIG_DATA["f_gen"]         # endpoint for generating f (nxapi-znca-api by default)
 
 thread_pool = ThreadPoolExecutor(max_workers=2)
 
@@ -136,6 +138,7 @@ def prefetch_checks(printout=False):
 def gen_new_tokens(reason, force=False):
 	'''Attempts to generate new tokens when the saved ones have expired.'''
 
+	global SESSION_TOKEN
 	manual_entry = False
 	if force != True: # unless we force our way through
 		if reason == "blank":
@@ -149,6 +152,18 @@ def gen_new_tokens(reason, force=False):
 	if (DISABLE_REFRESH_RC is not None):
 		print(f"Token refresh is disabled because --norefresh is active. Exiting with RC {DISABLE_REFRESH_RC}.")
 		sys.exit(DISABLE_REFRESH_RC)
+
+	if SESSION_TOKEN != "skip" and not CONFIG_DATA.get("nxapi_consent"):
+		print("\nAutomatic token generation uses a third-party service, nxapi-znca-api: https://github.com/samuelthomas2774/nxapi-znca-api")
+		print("It receives your Nintendo Account ID and id_token, your NSO app (Coral) token, and the data sent to and from the NSO app API while logging in. It never receives your password or session_token.")
+		answer = ""
+		while answer not in ("yes", "skip"):
+			answer = input('Type "yes" to agree, or "skip" to enter your tokens manually instead: ').strip().lower()
+		if answer == "skip":
+			SESSION_TOKEN = CONFIG_DATA["session_token"] = "skip"
+		else:
+			CONFIG_DATA["nxapi_consent"] = True
+		write_config(CONFIG_DATA)
 
 	if SESSION_TOKEN == "":
 		print("Please log in to your Nintendo Account to obtain your session_token.")
