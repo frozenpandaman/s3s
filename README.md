@@ -83,11 +83,11 @@ For s3s to work, [tokens](https://en.wikipedia.org/wiki/Access_token) known as `
 
 ### Automatic
 
-Automatic token generation involves making a *secure request to a non-Nintendo server with minimal, non-identifying information*. We aim to be 100% transparent about this and provide in-depth information on security and privacy. Users who feel uncomfortable with this may opt to manually acquire their tokens instead.
+Automatic token generation needs help from a non-Nintendo service, [nxapi-znca-api](https://github.com/samuelthomas2774/nxapi-znca-api), because the Nintendo Switch Online app signs and (since version 3.0.1) encrypts its requests. s3s asks for your agreement before using it. Users who feel uncomfortable with this may opt to manually acquire their tokens instead.
 
-**Privacy statement:** No identifying information is ever sent to the [imink API](https://status.imink.app/). Usernames and passwords are far removed from where the API comes into play and are never readable by anyone but you, and returned values do not contain any meaningful information about your account. It is not possible to use either sent or stored data to identify which account/user performed a request, to view identifying information about a user, or to gain access to an account. See the [imink API Privacy Policy](https://github.com/JoneWang/imink/wiki/Privacy-Policy) and [Documentation](https://github.com/JoneWang/imink/wiki/imink-API-Documentation) for more information.
+**Privacy statement:** While logging in, nxapi-znca-api receives your Nintendo Account ID and `id_token`, your NSO app (Coral) token, and the data sent to and received from the NSO app API. Your password and `session_token` are never sent to it. See its [help page for users](https://github.com/samuelthomas2774/nxapi-znca-api/blob/docs/docs/end-user-help.md) for more information.
 
-Alternatively, you can use [nsotokengen](https://github.com/clovervidia/nsotokengen) or [nxapi-znca-api](https://github.com/samuelthomas2774/nxapi-znca-api) as a drop-in replacement (customizable in `config.txt`) to generate tokens locally, i.e. without calls to a third-party API.
+You can point `f_gen` in `config.txt` to your own instance of nxapi-znca-api. APIs that can't encrypt requests, such as imink, no longer work.
 
 ### Manual
 

@@ -9,13 +9,16 @@ from bs4 import BeautifulSoup
 USE_OLD_NSOAPP_VER    = False # Change this to True if you're getting a "9403: Invalid token." error
 
 S3S_VERSION           = "unknown"
-NSOAPP_VERSION        = "3.2.0"
-NSOAPP_VER_FALLBACK   = "2.10.1"
+NSOAPP_VERSION        = "unknown"
+NSOAPP_VER_FALLBACK   = "3.6.0"
 WEB_VIEW_VERSION      = "unknown"
-WEB_VIEW_VER_FALLBACK = "10.0.0-88706e32" # fallback for current splatnet 3 ver
+WEB_VIEW_VER_FALLBACK = "10.0.0-d15503c4" # fallback for current splatnet 3 ver
 SPLATNET3_URL         = "https://api.lp1.av5ja.srv.nintendo.net"
 GRAPHQL_URL           = SPLATNET3_URL + "/api/graphql"
 F_GEN_URL             = "unknown"
+S3S_URL               = "https://github.com/frozenpandaman/s3s"
+NXAPI_CLIENT_ID       = "" # TODO: ID of a *public* client with scopes ca:gf ca:er ca:dr, from https://nxapi-auth.fancy.org.uk/oauth/clients
+ZNCA_CLIENT_VERSION   = "d8fAZDPzwimzQ7c6" # marks the sign-in protocol implemented here; only change along with the code
 
 # functions in this file & call stack:
 # - get_nsoapp_version()
@@ -47,8 +50,8 @@ def get_nsoapp_version():
 			sys.exit(1)
 
 		try: # try to get NSO version from f API
-			f_conf_url = os.path.dirname(F_GEN_URL) + "/config" # default endpoint for imink API
-			f_conf_header = {'User-Agent': f's3s/{S3S_VERSION}'}
+			f_conf_url = os.path.dirname(F_GEN_URL) + "/config" # same directory as /f
+			f_conf_header = {'User-Agent': f's3s/{S3S_VERSION} (+{S3S_URL})'}
 			f_conf_rsp = requests.get(f_conf_url, headers=f_conf_header)
 			f_conf_json = json.loads(f_conf_rsp.text)
 			ver = f_conf_json["nso_version"]
@@ -245,14 +248,19 @@ def get_session_token(session_token_code, auth_code_verifier):
 
 def get_nxapi_token():
 	'''Fetches an nxapi access token for encryption/decryption.'''
+
+	if not NXAPI_CLIENT_ID:
+		print("Automatic token generation isn't set up: NXAPI_CLIENT_ID is missing at the top of iksm.py. Type \"skip\" as your session_token in config.txt to enter tokens manually.")
+		sys.exit(1)
+
 	url = "https://nxapi-auth.fancy.org.uk/api/oauth/token"
 	data = {
 		'grant_type': 'client_credentials',
-		'client_id': 'MtN_qU_WHvC0CZfH4Bvxhw',
+		'client_id': NXAPI_CLIENT_ID,
 		'scope': 'ca:gf ca:er ca:dr'
 	}
 	try:
-		response = requests.post(url, data=data, timeout=30)
+		response = requests.post(url, data=data, headers={'User-Agent': f's3s/{S3S_VERSION} (+{S3S_URL})'}, timeout=30)
 		r = response.json()
 		return r["access_token"]
 	except requests.exceptions.Timeout:
@@ -273,38 +281,16 @@ def f_decrypt_response(f_gen_url, encrypted_data, nxapi_token):
 		"data": base64.b64encode(encrypted_data).decode("utf-8")
 	}
 	api_head = {
-		'User-Agent': f's3s/{S3S_VERSION}',
+		'User-Agent': f's3s/{S3S_VERSION} (+{S3S_URL})',
 		'Content-Type': 'application/json; charset=utf-8',
 		'Accept': 'application/json; charset=utf-8',
 		'X-znca-Platform': 'Android',
 		'X-znca-Version': nsoapp_version,
-		'X-znca-Client-Version': 'hio87-mJks_e9GNF',
+		'X-znca-Client-Version': ZNCA_CLIENT_VERSION,
 		'Authorization': f'Bearer {nxapi_token}'
 	}
-	url = f_gen_url.replace("/f", "/decrypt-response")
-	api_response = requests.post(url, json=api_body, headers=api_head)
-	return api_response
-
-
-def f_encrypt_request(f_gen_url, api_url, access_token, body_data, nxapi_token):
-	'''Encrypts request data using nxapi - for NS API like Friend/List.'''
-	nsoapp_version = get_nsoapp_version()
-	api_head = {
-		'User-Agent': f's3s/{S3S_VERSION}',
-		'Content-Type': 'application/json; charset=utf-8',
-		'Accept': 'application/json; charset=utf-8',
-		'X-znca-Platform': 'Android',
-		'X-znca-Version': nsoapp_version,
-		'X-znca-Client-Version': 'hio87-mJks_e9GNF',
-		'Authorization': f'Bearer {nxapi_token}'
-	}
-	api_body = {
-		'url': api_url,
-		'token': access_token,
-		'data': json.dumps(body_data)
-	}
-	url = f_gen_url.replace("/f", "/encrypt-request")
-	api_response = requests.post(url, json=api_body, headers=api_head)
+	url = os.path.dirname(f_gen_url) + "/decrypt-response"
+	api_response = requests.post(url, json=api_body, headers=api_head, timeout=30)
 	return api_response
 
 
@@ -395,9 +381,7 @@ def get_gtoken(f_gen_url, session_token, ver):
 	except SystemExit:
 		sys.exit(1)
 	except Exception as e:
-		print("Error(s) from Nintendo:")
-		print(json.dumps(id_response, indent=2))
-		print(json.dumps(user_info, indent=2))
+		print(f"Error preparing the sign-in: {e}") # don't print id_response, it contains tokens
 		sys.exit(1)
 
 	app_head = {
@@ -533,16 +517,16 @@ def get_bullet(web_service_token, app_user_agent, user_lang, user_country):
 
 
 def call_f_api(access_token, step, f_gen_url, user_id, coral_user_id=None, nxapi_token=None, encrypt_token_request=None):
-	'''Passes naIdToken & user ID to f generation API (default: imink) & fetches response (f token, UUID, timestamp, encrypted_token_request).'''
+	'''Passes naIdToken & user ID to f generation API (default: nxapi) & fetches response (f token, UUID, timestamp, encrypted_token_request).'''
 
 	try:
 		nsoapp_version = get_nsoapp_version()
 		api_head = {
-			'User-Agent':           f's3s/{S3S_VERSION}',
+			'User-Agent':           f's3s/{S3S_VERSION} (+{S3S_URL})',
 			'Content-Type':         'application/json; charset=utf-8',
 			'X-znca-Platform':      'Android',
 			'X-znca-Version':       nsoapp_version,
-			'X-znca-Client-Version': 'hio87-mJks_e9GNF'
+			'X-znca-Client-Version': ZNCA_CLIENT_VERSION
 		}
 		if nxapi_token:
 			api_head['Authorization'] = f'Bearer {nxapi_token}'
@@ -564,6 +548,9 @@ def call_f_api(access_token, step, f_gen_url, user_id, coral_user_id=None, nxapi
 		uuid = resp.get("request_id")
 		timestamp = resp.get("timestamp")
 		encrypted_token_request = resp.get("encrypted_token_request")
+		if encrypt_token_request and not encrypted_token_request:
+			print(f"Error during f generation (HTTP {api_response.status_code}): {resp.get('error')} {resp.get('error_description', '')}")
+			sys.exit(1)
 		return f, uuid, timestamp, encrypted_token_request
 	except requests.exceptions.Timeout:
 		print(f"Timeout connecting to f generation API ({f_gen_url}).")
@@ -572,10 +559,6 @@ def call_f_api(access_token, step, f_gen_url, user_id, coral_user_id=None, nxapi
 		print(f"Connection error to f generation API ({f_gen_url}).\nError: {e}")
 		sys.exit(1)
 	except Exception as e:
-		import traceback
-		print(f"Exception type: {type(e).__name__}")
-		print(f"Exception message: {e}")
-		traceback.print_exc()
 		try: # if api_response never gets set
 			if api_response.text:
 				print(f"Error during f generation:\n{json.dumps(json.loads(api_response.text), indent=2, ensure_ascii=False)}")
@@ -592,9 +575,9 @@ def enter_tokens():
 	print("Go to the page below to find instructions to obtain your gtoken and bulletToken:")
 	print("https://github.com/frozenpandaman/s3s/wiki/mitmproxy-instructions\n")
 
-	new_gtoken = input("Enter your gtoken: ")
-	while len(new_gtoken) != 926:
-		new_gtoken = input("Invalid token - length should be 926 characters. Try again.\nEnter your gtoken: ")
+	new_gtoken = input("Enter your gtoken: ").strip()
+	while not (new_gtoken.startswith("eyJ") and new_gtoken.count(".") == 2): # length varies
+		new_gtoken = input("Invalid token - it should start with eyJ and contain two dots. Try again.\nEnter your gtoken: ").strip()
 
 	new_bullettoken = input("Enter your bulletToken: ")
 	while len(new_bullettoken) != 124:
